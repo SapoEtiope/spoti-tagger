@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpotiTagger — Spotify Local Files</title>
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Fondo dinámico difuminado basado en la carátula activa -->
+  <div class="backdrop-wrap" aria-hidden="true">
+    <div id="backdrop-img" class="backdrop-img"></div>
+    <div class="backdrop-vignette"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Barra superior minimalista -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/static/favicon.ico" alt="" class="brand-icon" />
+        <div class="brand-text">
+          <h1>SpotiTagger</h1>
+          <span class="brand-meta" id="topbar-meta">Cargando biblioteca...</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <!-- Cajón de descarga desde enlace (al lado de + Enlace) -->
+        <div id="url-drawer" class="url-drawer hidden">
+          <input
+            type="url"
+            id="url-download-input"
+            class="input"
+            placeholder="SoundCloud, YouTube, pillows.su, X, TikTok..."
+          />
+          <label class="checkbox-inline" title="Descargar la playlist / set completo">
+            <input type="checkbox" id="chk-url-playlist" />
+            <span>Playlist</span>
+          </label>
+          <button class="btn btn-primary btn-sm" id="btn-url-download">Bajar</button>
+          <button class="btn btn-ghost btn-sm btn-yt-cookies" id="btn-yt-cookies" title="Cookies de YouTube: para vídeos con restricción de edad o 'confirma que no eres un bot'">🍪</button>
+          <input type="file" id="yt-cookies-file" accept=".txt,text/plain" hidden />
+          <span id="url-download-status" class="hint url-download-status"></span>
+        </div>
+
+        <button class="btn btn-accent-soft" id="btn-toggle-url" title="Descargar audio desde SoundCloud, YouTube, pillows.su, TikTok, X...">
+          + Enlace
+        </button>
+
+        <label class="ai-toggle" title="Preparado para Ollama + Qwen local en el futuro">
+          <input type="checkbox" id="toggle-ai" />
+          <span class="ai-slider"></span>
+          <span class="ai-label">IA <small>pronto</small></span>
+        </label>
+
+        <div class="topbar-sep"></div>
+
+        <button class="btn btn-ghost btn-sm" id="btn-open-inbox" title="Abrir carpeta Inbox en Windows">Inbox</button>
+        <button class="btn btn-ghost btn-sm" id="btn-open-spotify" title="Abrir carpeta de Spotify en Windows">Spotify</button>
+        <button class="btn btn-ghost btn-sm" id="btn-refresh" title="Volver a escanear carpetas">Recargar</button>
+        <button class="btn btn-ghost btn-sm" id="btn-settings" title="Configuración">Ajustes</button>
+      </div>
+    </header>
+
+    <!-- 3 Zonas claramente diferenciadas -->
+    <main class="workspace">
+      <!-- ZONA 1: BANDEJA ICLOUD / BIBLIOTECA SPOTIFY -->
+      <aside class="zone zone-inbox">
+        <div class="zone-header">
+          <div class="zone-title-wrap">
+            <span class="zone-kicker" id="sidebar-kicker">01 · Entrada</span>
+            <h2 id="sidebar-title">Bandeja iCloud</h2>
+          </div>
+          <span class="count-pill" id="inbox-count">0</span>
+        </div>
+
+        <!-- Selector Inbox vs Biblioteca Spotify (la carpeta de Spotify) -->
+        <div class="source-switch" id="source-switch">
+          <button type="button" class="source-tab active" data-source="inbox">Inbox iCloud</button>
+          <button type="button" class="source-tab" data-source="spotify">Biblioteca Spotify</button>
+        </div>
+
+        <div class="inbox-controls">
+          <input
+            type="text"
+            id="inbox-search"
+            class="input input-glass"
+            placeholder="Buscar en el Inbox: nombre, artista, álbum, año, era..."
+            title="Busca en nombre, artista, álbum, año, era (álbum o carpeta), género y versión. Varias palabras = tienen que estar todas. Para un campo concreto: artista:kanye año:2021 era:donda · frases entre comillas: &quot;pure souls&quot;"
+          />
+          <select id="inbox-folder-filter" class="input input-glass">
+            <option value="__all__">Todas las carpetas</option>
+          </select>
+
+          <div class="dup-controls-row" id="dup-controls-row">
+            <label class="checkbox-inline hide-dup-toggle">
+              <input type="checkbox" id="chk-hide-existing" checked />
+              <span id="hide-existing-label">Ocultar repetidas</span>
+            </label>
+            <button
+              class="btn btn-xs btn-danger-soft hidden"
+              id="btn-clean-dups"
+              title="Envía a la Papelera solo los archivos con nombre y tamaño exactos en Spotify"
+            >
+              Limpiar
+            </button>
+          </div>
+        </div>
+
+        <div id="archives-box" class="archives-box hidden"></div>
+
+        <div class="batch-bar" id="batch-bar">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="chk-select-all" />
+            <span id="selected-count">0 selec.</span>
+          </label>
+          <button class="btn btn-xs btn-ghost hidden" id="btn-clear-selection" title="Deseleccionar todo">✕ Quitar</button>
+          <div class="batch-btns">
+            <button class="btn btn-xs btn-danger-soft" id="btn-batch-trash" disabled title="Enviar seleccionadas a la Papelera de reciclaje">
+              Borrar
+            </button>
+            <button class="btn btn-xs btn-ghost" id="btn-batch-edit" disabled title="Editar a la vez las canciones marcadas">Editar</button>
+            <button class="btn btn-xs btn-ghost hidden" id="btn-batch-to-inbox" disabled title="Sacar las marcadas de Spotify (E:) y devolverlas al Inbox de iCloud">→ Inbox</button>
+            <button class="btn btn-xs btn-ghost hidden" id="btn-batch-undo" title="Deshacer el guardado de las marcadas">Deshacer</button>
+            <button class="btn btn-xs btn-primary" id="btn-batch-export" disabled>
+              Guardar selec.
+            </button>
+          </div>
+        </div>
+
+        <div class="track-list" id="track-list">
+          <div class="empty-state">Escaneando iCloud...</div>
+        </div>
+      </aside>
+
+      <!-- ZONA 2: EDITOR DEL ARCHIVO (Escenario central abierto) -->
+      <section class="zone zone-editor">
+        <div id="editor-empty" class="empty-state big-empty">
+          <h3>Elige una canción para empezar</h3>
+          <p>Selecciona un archivo de tu Bandeja iCloud o pega un enlace con <strong>+ Enlace</strong> para escucharlo, compararlo con tus versiones de Spotify y guardarlo limpio.</p>
+        </div>
+
+        <div id="editor-content" class="editor-content hidden">
+          <!-- Cabecera Hero + Reproductor del archivo actual -->
+          <div class="hero-card">
+            <div class="hero-top">
+              <div class="hero-titles">
+                <span class="zone-kicker" id="editor-kicker">02 · Archivo en edición</span>
+                <h2 id="hero-title">--</h2>
+                <div class="hero-subrow">
+                  <span id="ed-filename" class="hero-filename">--</span>
+                  <div class="hero-badges" id="ed-file-badges"></div>
+                </div>
+              </div>
+              <div class="hero-top-actions">
+                <button class="btn btn-xs btn-ghost hidden" id="btn-back-inbox" title="Volver a la canción del Inbox que estabas comparando">← Volver al Inbox</button>
+                <button class="btn btn-xs btn-ghost hidden" id="btn-undo-save" title="Quitar la copia guardada en Spotify (va a la Papelera)">Deshacer guardado</button>
+                <button class="btn btn-xs btn-ghost" id="btn-edit-audio" title="Cortar, fundidos, volumen, ecualizador y normalizar">
+                  ✂ Editar audio
+                </button>
+                <button class="btn btn-xs btn-ghost" id="btn-reparse-filename" title="Volver a analizar el nombre del archivo">
+                  Re-leer nombre
+                </button>
+                <button class="btn btn-xs btn-ghost hidden" id="btn-to-inbox-current" title="Sacar esta canción de Spotify (E:) y devolverla al Inbox de iCloud">
+                  → Mover al Inbox
+                </button>
+                <button class="btn btn-xs btn-danger-soft" id="btn-trash-current" title="Enviar este archivo a la Papelera de reciclaje">
+                  Papelera
+                </button>
+              </div>
+            </div>
+
+            <div class="audio-row">
+              <span class="ab-tag ab-a" id="main-audio-tag">INBOX</span>
+              <div id="main-wave" class="wave-player"></div>
+              <audio id="audio-player" class="hidden" preload="metadata"></audio>
+            </div>
+
+            <!-- Comparador A/B con versiones ya existentes en Spotify -->
+            <div id="variants-banner" class="ab-compare hidden">
+              <div class="ab-header">
+                <span class="ab-title">Versiones ya en Spotify — haz clic para comparar audio</span>
+                <span id="ab-audio-verdict" class="ab-audio-verdict hidden"></span>
+              </div>
+              <div id="variants-list" class="variants-list"></div>
+
+              <div id="ab-spotify-player-wrap" class="ab-spotify-player hidden">
+                <div class="ab-spotify-meta">
+                  <span class="ab-tag ab-b">SPOTIFY</span>
+                  <strong id="ab-spotify-name">--</strong>
+                  <span id="ab-spotify-specs" class="hint"></span>
+                  <button class="btn btn-xs btn-ghost" id="btn-edit-ab" title="Abrir esta versión de Spotify en el editor para cambiar sus tags, carátula o nombre">✎ Editar esta versión</button>
+                  <button class="btn btn-xs btn-ghost" id="btn-close-ab" title="Cerrar comparador">✕</button>
+                </div>
+                <div id="spotify-wave" class="wave-player wave-b"></div>
+                <audio id="spotify-audio-player" class="hidden" preload="metadata"></audio>
+                <div class="ab-actions">
+                  <span id="ab-quality" class="ab-quality hint"></span>
+                  <button class="btn btn-xs btn-ghost" id="btn-fill-from-spoti-ab" title="Rellena los campos vacíos del editor con los tags de esta versión de Spotify (artista, álbum, año...)">⤵ Rellenar datos</button>
+                  <button class="btn btn-xs btn-ghost" id="btn-discard-inbox-ab" title="La versión de Spotify ya es buena: envía el archivo del Inbox a la Papelera">Ya la tengo · borrar del Inbox</button>
+                  <button class="btn btn-xs btn-ghost" id="btn-replace-ab" title="Guarda la del Inbox en Spotify y envía a la Papelera la versión antigua y el archivo del Inbox">⇄ Reemplazar por la del Inbox</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="cloud-banner" class="cloud-banner hidden">
+              Archivo aún en la nube de iCloud — al reproducirlo o guardarlo Windows lo descargará automáticamente.
+            </div>
+          </div>
+
+          <!-- Campos esenciales (limpios y con aire) -->
+          <div class="glass-card form-card">
+            <div class="form-grid">
+              <div class="field span-2">
+                <label for="f-title">Título</label>
+                <input type="text" id="f-title" class="input" placeholder="Nombre de la canción" />
+              </div>
+
+              <div class="field">
+                <label for="f-artist">Artista</label>
+                <input type="text" id="f-artist" class="input" placeholder="Ej: Kanye West" />
+              </div>
+
+              <div class="field">
+                <label for="f-featured">Featuring (ft.)</label>
+                <input type="text" id="f-featured" class="input" placeholder="Opcional" />
+              </div>
+
+              <div class="field">
+                <label for="f-album">Álbum / Era</label>
+                <input type="text" id="f-album" class="input" placeholder="Ej: Yandhi" />
+              </div>
+
+              <div class="field-row-2">
+                <div class="field">
+                  <label for="f-year">Año</label>
+                  <input type="text" id="f-year" class="input" placeholder="2019" maxlength="4" />
+                </div>
+                <div class="field">
+                  <label for="f-track">Pista #</label>
+                  <input type="text" id="f-track" class="input" placeholder="01" maxlength="4" />
+                </div>
+              </div>
+
+              <div class="field span-2">
+                <label for="f-version">Versión / Variante</label>
+                <input type="text" id="f-version" class="input" placeholder="Opcional: v2, OG, Demo, Solo, Prod. ..." />
+                <div class="chips-row" id="version-chips">
+                  <button type="button" class="chip" data-ver="v1">v1</button>
+                  <button type="button" class="chip" data-ver="v2">v2</button>
+                  <button type="button" class="chip" data-ver="v3">v3</button>
+                  <button type="button" class="chip" data-ver="OG">OG</button>
+                  <button type="button" class="chip" data-ver="Demo">Demo</button>
+                  <button type="button" class="chip" data-ver="Ref">Ref</button>
+                  <button type="button" class="chip" data-ver="Extended">Extended</button>
+                  <button type="button" class="chip" data-ver="ULTIMATE">ULTIMATE</button>
+                  <button type="button" class="chip" data-ver="Solo">Solo</button>
+                  <button type="button" class="chip" data-ver="Alt Mix">Alt Mix</button>
+                  <button type="button" class="chip chip-clear" data-ver="">Limpiar</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Campos secundarios y organizador rápido recogidos para no saturar -->
+            <details class="extra-details">
+              <summary>Organizador rápido de texto y más campos (artista álbum, género, notas)</summary>
+              <div class="extra-body">
+                <div class="quick-parse-row">
+                  <input
+                    type="text"
+                    id="quick-parse-input"
+                    class="input"
+                    placeholder="Pega texto libre: Kanye West - Chakras ft. The-Dream (OG) [Yandhi] 2018"
+                  />
+                  <button class="btn btn-secondary btn-sm" id="btn-quick-parse">Ordenar</button>
+                </div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="f-album-artist">Artista del álbum</label>
+                    <input type="text" id="f-album-artist" class="input" placeholder="Por defecto igual al artista" />
+                  </div>
+                  <div class="field">
+                    <label for="f-genre">Género</label>
+                    <input type="text" id="f-genre" class="input" placeholder="Hip-Hop / Trap" />
+                  </div>
+                  <div class="field span-2">
+                    <label for="f-comment">Notas / Comentario</label>
+                    <input type="text" id="f-comment" class="input" placeholder="Ej: Prod. Timbaland, sesión 2018..." />
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Destino y Guardado -->
+          <div class="glass-card dest-card">
+            <div class="dest-header">
+              <div class="segmented" id="dest-mode-group">
+                <button type="button" class="seg-btn active" data-mode="root">Canción suelta (raíz)</button>
+                <button type="button" class="seg-btn" data-mode="album">Carpeta de álbum</button>
+              </div>
+              <div class="dest-options-row">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="f-include-track" />
+                  <span>Nº pista</span>
+                </label>
+                <label class="checkbox-inline" id="move-file-wrap">
+                  <input type="checkbox" id="f-move-file" />
+                  <span>Mover del Inbox</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="dest-folder-wrap" class="dest-folder-wrap hidden">
+              <input
+                type="text"
+                id="f-dest-folder"
+                class="input"
+                list="spotify-folders-datalist"
+                placeholder="Carpeta de álbum en la carpeta de Spotify (ej: Yandhi)"
+              />
+              <datalist id="spotify-folders-datalist"></datalist>
+            </div>
+
+            <div class="preview-strip">
+              <div class="preview-line">
+                <span class="preview-key">Spotify:</span>
+                <strong id="preview-title">--</strong>
+                <span id="preview-audio-mode" class="preview-audio-mode"></span>
+              </div>
+              <code id="preview-path" class="preview-path">--</code>
+            </div>
+
+            <div class="editor-footer">
+              <button class="btn btn-primary btn-lg" id="btn-save-track">Guardar en Spotify</button>
+              <button class="btn btn-secondary btn-lg" id="btn-save-next">Guardar y siguiente →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ZONA 3: ESTUDIO DE CARÁTULA Y ERAS (Panel de cristal elevado) -->
+      <aside class="zone zone-art">
+        <div class="zone-header compact-header">
+          <div class="zone-title-wrap">
+            <span class="zone-kicker">03 · Arte y Eras</span>
+            <h2>Carátula</h2>
+          </div>
+          <span class="hint">Arrastra o Ctrl+V</span>
+        </div>
+
+        <!-- Carátula protagonista con controles flotantes al pasar el ratón -->
+        <div class="cover-stage" id="cover-dropzone" tabindex="0">
+          <img id="cover-preview" class="hidden" alt="Carátula" crossorigin="anonymous" />
+          <div id="cover-placeholder" class="cover-placeholder">
+            <div class="cover-icon-ring">♪</div>
+            <span>Sin carátula</span>
+            <small>Haz clic, arrastra una imagen o pega con Ctrl+V</small>
+          </div>
+          <div class="cover-overlay">
+            <button type="button" class="btn btn-xs btn-glass" id="btn-cover-upload">Subir</button>
+            <button type="button" class="btn btn-xs btn-glass" id="btn-cover-paste">Ctrl+V</button>
+            <button type="button" class="btn btn-xs btn-glass" id="btn-cover-clear">Quitar</button>
+          </div>
+          <input type="file" id="cover-file-input" accept="image/*" class="hidden" />
+        </div>
+
+        <!-- Pestañas limpias: Buscar por Era vs Presets -->
+        <div class="art-tabs">
+          <button type="button" class="art-tab active" data-tab="search">Buscar por Era</button>
+          <button type="button" class="art-tab" data-tab="presets">Presets <span id="presets-count-badge">0</span></button>
+        </div>
+
+        <!-- Tab 1: Buscador de carátulas en Internet -->
+        <div id="tab-search" class="art-tab-panel">
+          <div class="cover-search-row">
+            <input
+              type="text"
+              id="cover-search-input"
+              class="input input-glass"
+              placeholder="Ej: Yandhi, Whole Lotta Red V1..."
+            />
+            <button class="btn btn-secondary btn-sm" id="btn-cover-search">Buscar</button>
+          </div>
+          <div id="cover-results" class="cover-results">
+            <div class="mini-empty">Escribe una era o álbum y pulsa Buscar para ver portadas relacionadas.</div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Presets de Eras / Álbumes -->
+        <div id="tab-presets" class="art-tab-panel hidden">
+          <button class="btn btn-accent-soft btn-full" id="btn-save-preset">
+            + Guardar actual como Preset de Era
+          </button>
+          <div id="presets-list" class="presets-list">
+            <div class="mini-empty">Guarda una Era (artista, álbum, año, carpeta y cover) para aplicarla en 1 clic o en lote.</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Modal de edición en lote -->
+  <div id="batch-edit-modal" class="modal hidden">
+    <div class="modal-backdrop" id="batch-edit-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="batch-edit-title">Editar canciones a la vez</h3>
+        <button class="btn btn-xs btn-ghost" id="btn-close-batch-edit">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Deja vacío lo que no quieras cambiar.</p>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="be-album">Álbum</label>
+            <input type="text" id="be-album" class="input" />
+          </div>
+          <div class="field">
+            <label for="be-album-artist">Artista del álbum</label>
+            <input type="text" id="be-album-artist" class="input" />
+          </div>
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="be-artist">Artista</label>
+            <input type="text" id="be-artist" class="input" />
+          </div>
+          <div class="field">
+            <label for="be-year">Año</label>
+            <input type="text" id="be-year" class="input" />
+          </div>
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="be-genre">Género</label>
+            <input type="text" id="be-genre" class="input" />
+          </div>
+          <div class="field">
+            <label for="be-version">Versión</label>
+            <input type="text" id="be-version" class="input" />
+          </div>
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="be-dest-mode">Destino</label>
+            <select id="be-dest-mode" class="input">
+              <option value="">Sin cambios</option>
+              <option value="root">Canción suelta (raíz)</option>
+              <option value="album">Carpeta de álbum</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="be-dest-folder">Carpeta</label>
+            <input type="text" id="be-dest-folder" class="input" list="spotify-folders-datalist" />
+          </div>
+        </div>
+        <div class="settings-checks">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="be-album-as-folder" checked />
+            <span>Usar el álbum como nombre de carpeta</span>
+          </label>
+        </div>
+
+        <p class="hint" style="margin-top:14px">Opciones para todo el conjunto</p>
+        <div class="field-row-2">
+          <div class="field" id="be-file-action-field">
+            <label for="be-file-action">Archivo del Inbox</label>
+            <select id="be-file-action" class="input">
+              <option value="">Sin cambios</option>
+              <option value="move">Mover (original a la Papelera)</option>
+              <option value="copy">Copiar (dejarlo en el Inbox)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="be-include-track">Nº de pista en el nombre</label>
+            <select id="be-include-track" class="input">
+              <option value="">Sin cambios</option>
+              <option value="yes">Sí (01 - Artista - Título)</option>
+              <option value="no">No</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="be-cover">Carátula</label>
+            <select id="be-cover" class="input">
+              <option value="">Sin cambios</option>
+              <option value="active">Usar la de la canción abierta en todas</option>
+              <option value="embedded">Mantener la que trae cada archivo</option>
+              <option value="none">Quitar carátula</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="be-comment">Notas / comentario</label>
+            <input type="text" id="be-comment" class="input" />
+          </div>
+        </div>
+        <div class="settings-checks">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="be-renumber" />
+            <span>Numerar pistas 1, 2, 3… en el orden de la lista</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btn-cancel-batch-edit">Cancelar</button>
+        <button class="btn btn-primary" id="btn-apply-batch-edit">Aplicar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Ajustes -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-backdrop" id="settings-backdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Ajustes de SpotiTagger</h3>
+        <button class="btn btn-xs btn-ghost" id="btn-close-settings">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="cfg-inbox-dir">Carpeta Inbox (iCloud)</label>
+          <input type="text" id="cfg-inbox-dir" class="input" />
+        </div>
+        <div class="field">
+          <label for="cfg-spotify-dir">Carpeta Archivos Locales de Spotify</label>
+          <input type="text" id="cfg-spotify-dir" class="input" />
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="cfg-file-action">Acción por defecto al guardar</label>
+            <select id="cfg-file-action" class="input">
+              <option value="copy">Copiar (mantiene copia en iCloud)</option>
+              <option value="move">Mover (limpia el Inbox)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfg-version-format">Formato de versión en título</label>
+            <select id="cfg-version-format" class="input">
+              <option value="parens">Paréntesis — Tema (v2)</option>
+              <option value="brackets">Corchetes — Tema [v2]</option>
+              <option value="filename_only">Solo en el nombre de archivo</option>
+            </select>
+          </div>
+        </div>
+        <div class="settings-checks">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="cfg-convert-non-mp3" />
+            <span>Convertir FLAC / WAV / OPUS / WEBM a MP3 320 kbps (sin normalizar dinámicos)</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="cfg-keep-m4a" />
+            <span>Mantener archivos .M4A sin recodificar</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="cfg-auto-square" />
+            <span>Recortar carátulas automáticamente a 1:1 (cuadrada) para Spotify</span>
+          </label>
+        </div>
+
+        <div class="ai-settings-box">
+          <strong>IA Local (Ollama / Qwen) — Próximamente</strong>
+          <p class="hint">Preparado para cuando decidas instalar Ollama en este PC o en tu futuro servidor.</p>
+          <div class="field-row-2">
+            <div class="field">
+              <label for="cfg-ai-url">URL de Ollama</label>
+              <input type="text" id="cfg-ai-url" class="input" disabled />
+            </div>
+            <div class="field">
+              <label for="cfg-ai-model">Modelo Qwen</label>
+              <input type="text" id="cfg-ai-model" class="input" disabled />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btn-cancel-settings">Cancelar</button>
+        <button class="btn btn-primary" id="btn-save-settings">Guardar ajustes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Editor de audio -->
+  <div id="audio-editor-modal" class="modal hidden">
+    <div class="modal-backdrop" id="ae-backdrop"></div>
+    <div class="modal-dialog ae-dialog">
+      <div class="modal-header">
+        <div class="ae-titles">
+          <span class="zone-kicker">Editor de audio</span>
+          <h3 id="ae-title">--</h3>
+        </div>
+        <div class="ae-header-actions">
+          <button class="btn btn-xs btn-ghost hidden" id="ae-restore" title="Volver al archivo tal y como estaba antes de editarlo">↺ Restaurar original</button>
+          <button class="btn btn-xs btn-ghost" id="ae-close" title="Cerrar (Esc)">✕</button>
+        </div>
+      </div>
+
+      <div class="ae-body">
+        <div id="ae-loading" class="ae-loading">Cargando audio...</div>
+
+        <div id="ae-main" class="ae-main hidden">
+          <div class="ae-wave-area">
+            <div class="ae-overview-wrap"><canvas id="ae-overview"></canvas></div>
+            <div class="ae-wave-wrap" id="ae-wave-wrap">
+              <canvas id="ae-wave"></canvas>
+              <div id="ae-tip" class="wave-tip hidden"></div>
+            </div>
+          </div>
+
+          <div class="ae-transport">
+            <button class="wave-btn" id="ae-play" title="Reproducir / pausar (Espacio)"></button>
+            <span class="ae-time" id="ae-time">0:00.0</span>
+            <button class="btn btn-xs btn-ghost ae-toggle" id="ae-loop" title="Repetir el tramo seleccionado (L)">⟳ Bucle</button>
+            <button class="btn btn-xs btn-ghost ae-toggle" id="ae-bypass" title="Escuchar el original sin efectos para comparar (B)">A/B Original</button>
+            <div class="ae-spacer"></div>
+            <span class="hint ae-keys">Arrastra para seleccionar · rueda = zoom · I / O = inicio / fin en el cursor</span>
+            <div class="ae-zoom">
+              <button class="btn btn-xs btn-ghost" id="ae-zoom-out" title="Alejar (-)">−</button>
+              <button class="btn btn-xs btn-ghost" id="ae-zoom-sel" title="Zoom a la selección">Selección</button>
+              <button class="btn btn-xs btn-ghost" id="ae-zoom-fit" title="Ver todo">Todo</button>
+              <button class="btn btn-xs btn-ghost" id="ae-zoom-in" title="Acercar (+)">+</button>
+            </div>
+          </div>
+
+          <div class="ae-controls">
+            <section class="ae-card">
+              <h4>Corte</h4>
+              <div class="ae-cut-row">
+                <label>Inicio</label>
+                <input class="input ae-time-input" id="ae-start" spellcheck="false" />
+                <button class="btn btn-xs btn-ghost" id="ae-start-here" title="Poner el inicio donde está el cursor (I)">⇤ Cursor</button>
+              </div>
+              <div class="ae-cut-row">
+                <label>Fin</label>
+                <input class="input ae-time-input" id="ae-end" spellcheck="false" />
+                <button class="btn btn-xs btn-ghost" id="ae-end-here" title="Poner el fin donde está el cursor (O)">Cursor ⇥</button>
+              </div>
+              <div class="ae-cut-info" id="ae-cut-info">--</div>
+              <div class="ae-row">
+                <button class="btn btn-xs btn-accent-soft" id="ae-trim-silence" title="Detecta el silencio del principio y del final y coloca las marcas">✂ Recortar silencios</button>
+                <select class="input ae-select" id="ae-silence-thr" title="Por debajo de este nivel se considera silencio">
+                  <option value="-60">-60 dB</option>
+                  <option value="-50" selected>-50 dB</option>
+                  <option value="-40">-40 dB</option>
+                  <option value="-30">-30 dB</option>
+                </select>
+                <button class="btn btn-xs btn-ghost" id="ae-cut-reset" title="Volver a la canción entera">Entera</button>
+              </div>
+            </section>
+
+            <section class="ae-card">
+              <h4>Fundidos</h4>
+              <div class="ae-slider">
+                <label>Entrada <b id="ae-fade-in-val">0.0 s</b></label>
+                <input type="range" class="ae-range" id="ae-fade-in" min="0" max="10" step="0.1" value="0" />
+              </div>
+              <div class="ae-slider">
+                <label>Salida <b id="ae-fade-out-val">0.0 s</b></label>
+                <input type="range" class="ae-range" id="ae-fade-out" min="0" max="15" step="0.1" value="0" />
+              </div>
+              <p class="hint">Evitan el "clic" al cortar en mitad del sonido.</p>
+            </section>
+
+            <section class="ae-card">
+              <h4>Volumen</h4>
+              <div class="ae-slider">
+                <label>Ganancia <b id="ae-gain-val">0.0 dB</b></label>
+                <input type="range" class="ae-range" id="ae-gain" min="-20" max="20" step="0.1" value="0" />
+              </div>
+              <div class="ae-meter" title="Nivel de salida (rojo = satura)">
+                <div class="ae-meter-fill" id="ae-meter-fill"></div>
+                <span class="ae-meter-clip" id="ae-meter-clip">CLIP</span>
+              </div>
+              <div class="ae-row">
+                <button class="btn btn-xs btn-accent-soft" id="ae-normalize" title="Ajusta la ganancia para que suene al volumen de Spotify (-14 LUFS) sin saturar">Normalizar (-14 LUFS)</button>
+                <button class="btn btn-xs btn-ghost" id="ae-gain-reset">0 dB</button>
+              </div>
+              <div class="hint" id="ae-norm-info"></div>
+            </section>
+
+            <section class="ae-card ae-card-eq">
+              <h4>Ecualizador</h4>
+              <canvas id="ae-eq-canvas" class="ae-eq-canvas"></canvas>
+              <div class="ae-eq-sliders">
+                <div class="ae-slider">
+                  <label>Graves <b id="ae-low-val">0 dB</b></label>
+                  <input type="range" class="ae-range" id="ae-low" min="-12" max="12" step="0.5" value="0" />
+                </div>
+                <div class="ae-slider">
+                  <label>Medios <b id="ae-mid-val">0 dB</b></label>
+                  <input type="range" class="ae-range" id="ae-mid" min="-12" max="12" step="0.5" value="0" />
+                </div>
+                <div class="ae-slider">
+                  <label>Agudos <b id="ae-high-val">0 dB</b></label>
+                  <input type="range" class="ae-range" id="ae-high" min="-12" max="12" step="0.5" value="0" />
+                </div>
+              </div>
+              <div class="ae-row">
+                <label class="ae-inline-label">Quitar retumbe</label>
+                <select class="input ae-select" id="ae-highpass" title="Filtro que elimina las frecuencias más graves">
+                  <option value="0">No</option>
+                  <option value="30">&lt; 30 Hz</option>
+                  <option value="60">&lt; 60 Hz</option>
+                  <option value="100">&lt; 100 Hz</option>
+                  <option value="150">&lt; 150 Hz</option>
+                </select>
+                <button class="btn btn-xs btn-ghost" id="ae-eq-reset">Plano</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer ae-footer">
+        <span class="ae-mode" id="ae-mode"></span>
+        <div class="ae-spacer"></div>
+        <button class="btn btn-ghost" id="ae-cancel">Cancelar</button>
+        <button class="btn btn-primary" id="ae-apply" disabled>Aplicar cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/waveform.js"></script>
+  <script src="/static/audio-editor.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
